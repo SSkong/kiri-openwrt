@@ -34,7 +34,7 @@ jobs:
 
       - name: Build in OpenWrt SDK Docker
         run: |
-          docker run --rm \
+          docker run --rm --user root \
             -v "$GITHUB_WORKSPACE:/repo" \
             -w /sdk \
             "${{ matrix.image }}" \
@@ -63,11 +63,7 @@ jobs:
               fi
 
               # 种子配置 + defconfig
-              cat > .config <<EOF
-              CONFIG_PACKAGE_kiri=y
-              CONFIG_PACKAGE_luci-app-kiri=y
-              CONFIG_LUCI_LANG_zh_Hans=y
-              EOF
+              printf "CONFIG_PACKAGE_kiri=y\nCONFIG_PACKAGE_luci-app-kiri=y\nCONFIG_LUCI_LANG_zh_Hans=y\n" > .config
               make defconfig
 
               # 防呆校验
