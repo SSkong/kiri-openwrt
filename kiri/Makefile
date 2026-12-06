@@ -22,11 +22,6 @@ PKG_RELEASE:=1
 PKG_SOURCE_PROTO:=git
 PKG_SOURCE_URL:=https://github.com/libracoder/kiri.git
 PKG_SOURCE_VERSION:=v$(PKG_VERSION)
-# git 源的镜像哈希：OpenWrt 把 tag 内容打成 .tar.zst 缓存到 dl/；官方 CI 的
-# `make package/kiri/check` 缺此字段会直接失败。该值由 SDK 容器内生成的
-# tarball 计算（2026-12-03 首次 CI 运行输出），换版本时必须重新生成：
-#   make package/kiri/download V=s && sha256sum dl/kiri-<ver>.tar.zst
-PKG_MIRROR_HASH:=9110be0c4ce5302656a6a53e8c3b5ba54d5a3e717267f0909a3b3e7a3c788af7
 PKG_SOURCE_SUBDIR:=$(PKG_NAME)-$(PKG_VERSION)
 PKG_BUILD_DIR:=$(BUILD_DIR)/$(PKG_SOURCE_SUBDIR)
 

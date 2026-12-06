@@ -37,6 +37,7 @@ jobs:
           ARCH: ${{ matrix.arch }}-25.12.6
           PACKAGES: kiri luci-app-kiri
           V: s
+          NO_REFRESH_CHECK: '1'
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
