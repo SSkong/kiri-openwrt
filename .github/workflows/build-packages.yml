@@ -1,0 +1,99 @@
+name: Build kiri packages
+
+# 包级 CI（不构建固件）：使用 OpenWrt 官方 SDK Docker 镜像编译。
+# 官方镜像已预装工具链，无需自管 SDK 压缩包或多级缓存。
+# rust/host 工具链在镜像内，首轮约 2.5h；后续 push 编译包本体约 10-25 分钟。
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'kiri/**'
+      - 'luci-app-kiri/**'
+      - '.github/workflows/build-packages.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86-64
+            image: openwrt/sdk:x86_64-25.12.6
+          - target: mediatek-filogic
+            image: openwrt/sdk:mediatek-filogic-25.12.6
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build in OpenWrt SDK Docker
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/repo" \
+            -w /sdk \
+            "${{ matrix.image }}" \
+            sh -c '
+              set -eu
+
+              # rust bootstrap 检测到 CI 环境变量会 panic download-ci-llvm
+              unset CI GITHUB_ACTIONS GITHUB_WORKFLOW GITHUB_RUN_ID \
+                GITHUB_RUN_NUMBER GITHUB_SHA GITHUB_REPOSITORY \
+                GITHUB_REF GITHUB_EVENT_NAME 2>/dev/null || true
+
+              # 复制包到 SDK
+              mkdir -p package/custom
+              cp -r /repo/kiri package/custom/kiri
+              cp -r /repo/luci-app-kiri package/custom/luci-app-kiri
+
+              # feeds
+              [ -f feeds.conf ] || cp feeds.conf.default feeds.conf
+              ./scripts/feeds update -a
+              ./scripts/feeds install -a
+
+              # rust Makefile: CI 环境下 download-ci-llvm=true 会 panic
+              RUST_MK=feeds/packages/lang/rust/Makefile
+              if [ -f "$RUST_MK" ]; then
+                sed -i "s/--set=llvm.download-ci-llvm=true/--set=llvm.download-ci-llvm=false/" "$RUST_MK" 2>/dev/null || true
+              fi
+
+              # 种子配置 + defconfig
+              cat > .config <<EOF
+              CONFIG_PACKAGE_kiri=y
+              CONFIG_PACKAGE_luci-app-kiri=y
+              CONFIG_LUCI_LANG_zh_Hans=y
+              EOF
+              make defconfig
+
+              # 防呆校验
+              grep -q "^CONFIG_PACKAGE_kiri=y" .config || {
+                echo "::error::CONFIG_PACKAGE_kiri missing after defconfig"; exit 1; }
+              grep -q "^CONFIG_PACKAGE_luci-app-kiri=y" .config || {
+                echo "::error::CONFIG_PACKAGE_luci-app-kiri missing after defconfig"; exit 1; }
+
+              # 编译（首轮拉起 rust/host，较慢；后续只编包本体）
+              make -j"$(nproc)" package/kiri/compile V=s \
+                || make package/kiri/compile V=s
+              make -j"$(nproc)" package/luci-app-kiri/compile V=s \
+                || make package/luci-app-kiri/compile V=s
+
+              # 收集 apk 工件
+              mkdir -p /repo/apk-out
+              find bin/packages -name "*.apk" -exec cp {} /repo/apk-out/ \;
+              ls -la /repo/apk-out/
+              [ -n "$(ls /repo/apk-out 2>/dev/null)" ] || {
+                echo "::error::no apk collected"; exit 1; }
+            '
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiri-apks-${{ matrix.target }}
+          path: apk-out/
+          if-no-files-found: error
+          retention-days: 14
